@@ -4,7 +4,7 @@
 
 | Versión | Fecha | Autor | Estado |
 | :--- | :--- | :--- | :--- |
-| 1.0 | 2026-11-25 | [Tu Nombre] | Borrador inicial |
+| 1.0 | 2026-11-25 | Felipe Lopez | Borrador inicial |
 
 ---
 
