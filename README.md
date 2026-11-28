@@ -1,4 +1,4 @@
-# Kelu: El Rojo que No Brilló
+# Kelu: El tenue astro descubierto en Chile
 
 Animación científica procedural de aproximadamente 60 segundos sobre el
 sistema de enanas marrones Kelu-1. Toda la escena se construye con Python y la

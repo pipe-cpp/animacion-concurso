@@ -258,6 +258,7 @@ def add_solar_system_model(bpy, solar_center, planet_longitudes):
     sizes = {
         "Mercurio": 0.14,
         "Venus": 0.20,
+        "Tierra": 0.21,
         "Marte": 0.18,
         "Júpiter": 0.53,
         "Saturno": 0.43,
