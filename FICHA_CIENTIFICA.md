@@ -52,9 +52,30 @@ SRS de este proyecto; se recomienda añadir DOI/enlaces bibliográficos
 verificados antes de la entrega pública. No se descargan imágenes, texturas,
 modelos ni vídeo.
 
+## Escala del modelo Solar
+
+| Cuerpo | Semieje mayor real (UA) | Diámetro relativo a la Tierra |
+| --- | ---: | ---: |
+| Mercurio | 0,387 | 0,383 |
+| Venus | 0,723 | 0,949 |
+| Tierra | 1,000 | 1,000 |
+| Marte | 1,524 | 0,532 |
+| Júpiter | 5,203 | 11,209 |
+| Saturno | 9,537 | 9,449 |
+| Urano | 19,191 | 4,007 |
+| Neptuno | 30,070 | 3,883 |
+
+Las distancias de órbita se representan con una compresión continua de potencia
+(`r ∝ a^0,45`) entre Mercurio y Neptuno. Esto reduce la separación narrativa
+sin convertir visualmente el Sistema Solar en una distribución uniforme: la
+cámara recorre el modelo, pero nunca se muestra como una escala lineal real.
+Los radios planetarios se calculan a partir de los diámetros relativos a la
+Tierra con una unidad común. La representación del Sol conserva una escala
+artística independiente para mantener su legibilidad en el plano general.
+La geometría, fondo estelar, órbitas y rótulos son generados por código.
+
 ## Licencias artísticas y límites
 
-- La geometría, fondo estelar, órbitas y rótulos son generados por código.
 - La escala del modelo solar y la distancia recorrida por cámara no son
   lineales; el metraje es una visualización narrativa.
 - Los radios de las enanas marrones y su emisión rojiza están aumentados para

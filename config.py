@@ -56,6 +56,62 @@ PLANETS = (
     ("neptune", "Neptuno", (0.24, 0.42, 1.00)),
 )
 
+# Reference values used by the illustrative Solar System model. Orbital
+# distances use a deliberate power-law compression: a scene unit is not an AU.
+# Planetary sizes preserve diameter ratios, with a separate normalized scale.
+SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU = {
+    "Mercurio": 0.387,
+    "Venus": 0.723,
+    "Tierra": 1.000,
+    "Marte": 1.524,
+    "Júpiter": 5.203,
+    "Saturno": 9.537,
+    "Urano": 19.191,
+    "Neptuno": 30.070,
+}
+
+SOLAR_SYSTEM_DIAMETER_TO_EARTH = {
+    "Mercurio": 0.383,
+    "Venus": 0.949,
+    "Tierra": 1.000,
+    "Marte": 0.532,
+    "Júpiter": 11.209,
+    "Saturno": 9.449,
+    "Urano": 4.007,
+    "Neptuno": 3.883,
+}
+
+SOLAR_SYSTEM_DISTANCE_ANCHOR_AU = 0.387
+SOLAR_SYSTEM_DISTANCE_POWER = 0.45
+SOLAR_SYSTEM_DISTANCE_INNER_SCENE_UNITS = 2.2
+SOLAR_SYSTEM_DISTANCE_OUTER_SCENE_UNITS = 19.5
+
+
+def solar_system_scene_radius(semi_major_axis_au: float) -> float:
+    """Map a physical semi-major axis to a compressed, monotonic scene radius."""
+    from math import pow
+
+    reference = SOLAR_SYSTEM_DISTANCE_ANCHOR_AU
+    normalized = semi_major_axis_au / reference
+    outer_reference = SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU["Neptuno"] / reference
+    scale = (
+        SOLAR_SYSTEM_DISTANCE_OUTER_SCENE_UNITS
+        - SOLAR_SYSTEM_DISTANCE_INNER_SCENE_UNITS
+    ) / (
+        pow(outer_reference, SOLAR_SYSTEM_DISTANCE_POWER) - 1.0
+    )
+    return (
+        SOLAR_SYSTEM_DISTANCE_INNER_SCENE_UNITS
+        + scale
+        * (
+            pow(normalized, SOLAR_SYSTEM_DISTANCE_POWER)
+            - 1.0
+        )
+    )
+
+
+EARTH_SCENE_RADIUS = 0.21
+
 PALETTE = {
     "background": (0.004, 0.008, 0.025, 1.0),
     "star_white": (0.76, 0.86, 1.0, 1.0),

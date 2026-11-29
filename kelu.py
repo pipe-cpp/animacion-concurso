@@ -10,6 +10,10 @@ from config import (
     ORBIT_SEMIMAJOR_AXIS_AU,
     PALETTE,
     PLANETS,
+    EARTH_SCENE_RADIUS,
+    SOLAR_SYSTEM_DIAMETER_TO_EARTH,
+    SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU,
+    solar_system_scene_radius,
 )
 from camara import orbital_phase
 
@@ -130,10 +134,6 @@ def add_binary_system(bpy, kelu_direction):
     companion_material = _surface_material(
         bpy, "Kelu-1B · ámbar", PALETTE["kelu_secondary"], 0.55
     )
-    label_material = _emission_material(
-        bpy, "Etiquetas · blanco cálido", (0.89, 0.92, 1.0, 1.0), 1.2
-    )
-
     # The quoted 6.4 AU is the relative semimajor axis; equal-mass components
     # each orbit the barycenter at half that distance.
     relative_axis = ORBIT_SEMIMAJOR_AXIS_AU * 0.38
@@ -210,27 +210,11 @@ def add_binary_system(bpy, kelu_direction):
         body.scale = (1.0, 1.0, 1.0)
         body.keyframe_insert(data_path="scale", frame=1080)
 
-    _add_text(
-        bpy,
-        "Distancia de Kelu-1",
-        f"KELU-1  ·  {KELU_DISTANCE_LY:g} AÑOS LUZ",
-        center + direction * 1.5 + Vector((0.0, 1.0, 0.4)),
-        0.55,
-        label_material,
-    )
-    _add_text(
-        bpy,
-        "Parámetros orbitales de Kelu-1",
-        f"ÓRBITA VISUAL  ·  {ORBIT_PERIOD_YEARS:g} AÑOS  ·  i = {ORBIT_INCLINATION_DEG:g}°",
-        center + direction * 1.5 + Vector((0.0, 0.25, -0.5)),
-        0.34,
-        label_material,
-    )
     return center, bodies
 
 
 def add_solar_system_model(bpy, solar_center, planet_longitudes):
-    """Add a clearly illustrative, non-linear scale model for the wide reveal."""
+    """Add a compressed-distance, diameter-proportional scale model."""
     from mathutils import Vector
 
     center = Vector(solar_center)
@@ -246,24 +230,12 @@ def add_solar_system_model(bpy, solar_center, planet_longitudes):
     _add_uv_sphere(bpy, "Sol · modelo", center, 1.15, sun_material)
 
     radii = {
-        "Mercurio": 2.2,
-        "Venus": 3.3,
-        "Tierra": 4.5,
-        "Marte": 5.8,
-        "Júpiter": 9.2,
-        "Saturno": 12.5,
-        "Urano": 16.0,
-        "Neptuno": 19.5,
+        name: solar_system_scene_radius(axis)
+        for name, axis in SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU.items()
     }
     sizes = {
-        "Mercurio": 0.14,
-        "Venus": 0.20,
-        "Tierra": 0.21,
-        "Marte": 0.18,
-        "Júpiter": 0.53,
-        "Saturno": 0.43,
-        "Urano": 0.33,
-        "Neptuno": 0.33,
+        name: EARTH_SCENE_RADIUS * diameter
+        for name, diameter in SOLAR_SYSTEM_DIAMETER_TO_EARTH.items()
     }
     colors = {display_name: color for _, display_name, color in PLANETS}
     colors["Tierra"] = (0.22, 0.53, 1.0)
@@ -293,7 +265,7 @@ def add_solar_system_model(bpy, solar_center, planet_longitudes):
     _add_text(
         bpy,
         "Sistema Solar · escala",
-        "NUESTRO VECINDARIO  ·  ESCALAS SIMPLIFICADAS",
+        "NUESTRO VECINDARIO  ·  ESCALA COMPUESTA",
         center + Vector((-1.0, -22.0, 2.3)),
         0.60,
         label_material,
@@ -323,6 +295,22 @@ def add_speed_hud(bpy, camera):
         return obj
 
     label = camera_text("HUD · etiqueta", "VELOCIDAD TEMPORAL", 0.12, -0.21, 0.031, caption)
+    system_title = camera_text(
+        "HUD · Kelu-1",
+        f"KELU-1  ·  {KELU_DISTANCE_LY:g} AÑOS LUZ",
+        -0.52,
+        0.25,
+        0.032,
+        white,
+    )
+    system_caption = camera_text(
+        "HUD · parámetros orbitales de Kelu-1",
+        f"BINARIO  ·  {ORBIT_PERIOD_YEARS:g} AÑOS  ·  a = {ORBIT_SEMIMAJOR_AXIS_AU:g} UA",
+        -0.52,
+        0.20,
+        0.021,
+        caption,
+    )
     value_objects = []
     for text, frame_start, frame_end in (
         ("10×", 1081, 1124),
@@ -347,7 +335,14 @@ def add_speed_hud(bpy, camera):
     label.hide_render = False
     label.keyframe_insert(data_path="hide_render", frame=1081)
 
-    for obj in [label, *value_objects]:
+    for obj in (system_title, system_caption):
+        obj.hide_render = True
+        obj.keyframe_insert(data_path="hide_render", frame=1)
+        obj.keyframe_insert(data_path="hide_render", frame=1080)
+        obj.hide_render = False
+        obj.keyframe_insert(data_path="hide_render", frame=1081)
+
+    for obj in [label, *value_objects, system_title, system_caption]:
         action = obj.animation_data.action if obj.animation_data else None
         if action:
             for curve in action.fcurves:

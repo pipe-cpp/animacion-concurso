@@ -4,7 +4,7 @@
 
 | Versión | Fecha | Autor | Estado |
 | :--- | :--- | :--- | :--- |
-| 1.0 | 2026-11-25 | Felipe Lopez | Borrador inicial |
+| 1.1 | 2026-11-29 | Felipe Lopez | Implementado: escala solar compuesta |
 
 ---
 
@@ -96,6 +96,20 @@ La cámara debe seguir la siguiente secuencia narrativa, con duraciones aproxima
     - **Inclinación orbital:** >81° (se usará 84.9° como referencia).
     - **Excentricidad:** Se asumirá una órbita elíptica moderada (se puede ajustar visualmente).
 - **Criterio de aceptación:** La órbita visual es coherente con los parámetros y la separación angular proyectada es creíble para la distancia de 61 años luz.
+
+### RF-08: Proporciones del Modelo Solar
+- **Descripción:** La vista general del Sistema Solar debe usar semiejes mayores
+  reales como entrada, comprimiendo las distancias mediante una función continua
+  para que sean legibles a escala de cámara.
+- **Datos de entrada:** Mercurio 0,387 UA; Venus 0,723 UA; Tierra 1 UA;
+  Marte 1,524 UA; Júpiter 5,203 UA; Saturno 9,537 UA; Urano 19,191 UA;
+  Neptuno 30,070 UA.
+- **Escala de cuerpos:** Los radios planetarios deben conservar las relaciones
+  de diámetro físico respecto al diámetro terrestre. El Sol puede usar una
+  representación artística separada por legibilidad.
+- **Criterio de aceptación:** Las órbitas mantienen el orden y una compresión
+  monotónica realista, y Júpiter no aparece desproporcionadamente pequeño frente
+  a los planetas terrestres.
 
 ### RF-06: Medidor de Velocidad de Reproducción (HUD)
 - **Descripción:** Debe existir un elemento gráfico superpuesto (texto o barra) que indique la "velocidad de reproducción" del tiempo simulado. Este medidor debe:

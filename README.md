@@ -67,8 +67,17 @@ transforman al marco horizontal local. La rotulación de los planetas se
 mantiene en la esfera celeste mientras la cámara se acerca.
 
 Las escalas de cámara se comprimen deliberadamente para contar la historia en
-un minuto. El modelo del Sistema Solar tiene órbitas esquemáticas, no está a
-escala lineal. La órbita de Kelu-1 usa 6,4 UA de semieje mayor relativo,
+un minuto. En el modelo del Sistema Solar se separan dos escalas:
+
+- Las distancias se comprimen con una función continua de potencia que conserva
+  el orden y la diferencia relativa entre los semiejes mayores de 0,387 a
+  30,07 UA; no representan una escala lineal ni una escala 1:1.
+- Los diámetros planetarios conservan sus proporciones físicas respecto al
+  diámetro terrestre. El Sol mantiene una representación artística independiente,
+  ya que combinar sin compresión su diámetro real con las distancias del modelo
+  haría invisible la estructura completa.
+
+La órbita de Kelu-1 usa 6,4 UA de semieje mayor relativo,
 40 años, inclinación de 84,9° y excentricidad asumida de 0,20; se supone
 igual masa para repartir la órbita entre los componentes. Los tamaños de las
 enanas marrones y su brillo rojizo están exagerados como recurso visual: las

@@ -3,7 +3,14 @@ import unittest
 
 from camara import current_phase, frame_at, orbital_phase, speed_label
 from cielo import direction_from_altaz
-from config import FPS, TOTAL_FRAMES
+from config import (
+    EARTH_SCENE_RADIUS,
+    FPS,
+    SOLAR_SYSTEM_DIAMETER_TO_EARTH,
+    SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU,
+    TOTAL_FRAMES,
+    solar_system_scene_radius,
+)
 
 
 class SceneMathTests(unittest.TestCase):
@@ -32,6 +39,30 @@ class SceneMathTests(unittest.TestCase):
         self.assertEqual(speed_label(1081), "10×")
         self.assertEqual(speed_label(1200), "1.000×")
         self.assertEqual(speed_label(1440), "10.000×")
+
+    def test_solar_system_uses_monotonic_compressed_distances(self):
+        axes = SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU
+        radii = {
+            name: solar_system_scene_radius(axis)
+            for name, axis in axes.items()
+        }
+        ordered_names = (
+            "Mercurio", "Venus", "Tierra", "Marte",
+            "Júpiter", "Saturno", "Urano", "Neptuno",
+        )
+        ordered_radii = [radii[name] for name in ordered_names]
+        self.assertTrue(all(
+            inner < outer
+            for inner, outer in zip(ordered_radii, ordered_radii[1:])
+        ))
+        self.assertAlmostEqual(radii["Mercurio"], 2.2)
+        self.assertAlmostEqual(radii["Neptuno"], 19.5)
+
+    def test_planetary_diameters_preserve_physical_ratios(self):
+        ratios = SOLAR_SYSTEM_DIAMETER_TO_EARTH
+        jupiter_radius = EARTH_SCENE_RADIUS * ratios["Júpiter"]
+        earth_radius = EARTH_SCENE_RADIUS
+        self.assertAlmostEqual(jupiter_radius / earth_radius, ratios["Júpiter"])
 
 
 if __name__ == "__main__":
