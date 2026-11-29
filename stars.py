@@ -3,7 +3,7 @@
 import random
 from math import cos, sin, tau
 
-from config import PALETTE, PLANETS
+from config import PALETTE
 
 
 def _star_materials(bpy):
@@ -77,52 +77,3 @@ def add_starfield(bpy, count: int = 1000, radius: float = 1800.0) -> None:
         polygon.material_index = material_index
     stars = bpy.data.objects.new("Campo estelar procedural", mesh)
     bpy.context.scene.collection.objects.link(stars)
-
-
-def add_planet_markers(bpy, positions) -> None:
-    """Place date-correct planet markers on the distant sky dome."""
-    from mathutils import Vector
-
-    colors = {display_name: color for _, display_name, color in PLANETS}
-    scene = bpy.context.scene
-    for position in positions:
-        material = bpy.data.materials.new(f"{position.name} · marcador celeste")
-        material.diffuse_color = (*colors[position.name], 1.0)
-        material.use_nodes = True
-        nodes = material.node_tree.nodes
-        nodes.clear()
-        output = nodes.new("ShaderNodeOutputMaterial")
-        emission = nodes.new("ShaderNodeEmission")
-        emission.inputs["Color"].default_value = material.diffuse_color
-        emission.inputs["Strength"].default_value = 2.8
-        material.node_tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
-
-        point = Vector(position.direction).normalized() * 1700.0
-        mesh = bpy.data.meshes.new(f"{position.name} · punto")
-        # An octahedron is sufficient for a tiny glowing point and avoids
-        # expensive per-object sphere operators.
-        mesh.from_pydata(
-            [
-                (0.0, 0.0, 7.0),
-                (0.0, 0.0, -7.0),
-                (7.0, 0.0, 0.0),
-                (-7.0, 0.0, 0.0),
-                (0.0, 7.0, 0.0),
-                (0.0, -7.0, 0.0),
-            ],
-            [],
-            [
-                (0, 2, 4),
-                (0, 4, 3),
-                (0, 3, 5),
-                (0, 5, 2),
-                (1, 4, 2),
-                (1, 3, 4),
-                (1, 5, 3),
-                (1, 2, 5),
-            ],
-        )
-        mesh.materials.append(material)
-        marker = bpy.data.objects.new(f"Planeta · {position.name}", mesh)
-        scene.collection.objects.link(marker)
-        marker.location = point

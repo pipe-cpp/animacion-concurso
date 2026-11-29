@@ -1,21 +1,20 @@
-"""Procedural Kelu-1 binary and its illustrative Solar System companion."""
+"""Physical-scale Sun, planets, and Kelu-1 binary for the procedural scene."""
 
-from math import cos, radians, sin, tau
+from math import cos, radians, sin, sqrt, tau
 
+from cielo import KeplerOrbit, radii_au_from_kilometers
 from config import (
     KELU_DISTANCE_LY,
+    KELU_DISTANCE_PC,
+    KELU_ORBIT_LINE_WIDTH_AU,
     ORBIT_ECCENTRICITY,
     ORBIT_INCLINATION_DEG,
     ORBIT_PERIOD_YEARS,
     ORBIT_SEMIMAJOR_AXIS_AU,
     PALETTE,
-    PLANETS,
-    EARTH_SCENE_RADIUS,
-    SOLAR_SYSTEM_DIAMETER_TO_EARTH,
-    SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU,
-    solar_system_scene_radius,
+    PLANET_RADII_KM,
+    SOLAR_ORBIT_LINE_WIDTH_AU,
 )
-from camara import orbital_phase
 
 
 def _emission_material(bpy, name: str, color, strength: float):
@@ -28,7 +27,9 @@ def _emission_material(bpy, name: str, color, strength: float):
     emission = nodes.new("ShaderNodeEmission")
     emission.inputs["Color"].default_value = color
     emission.inputs["Strength"].default_value = strength
-    material.node_tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+    material.node_tree.links.new(
+        emission.outputs["Emission"], output.inputs["Surface"]
+    )
     return material
 
 
@@ -48,18 +49,31 @@ def _surface_material(bpy, name: str, color, emission_strength: float = 0.0):
     return material
 
 
-def _add_uv_sphere(bpy, name, location, radius, material, segments=24, rings=12):
+def _add_empty(bpy, name: str):
+    root = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(root)
+    return root
+
+
+def _add_uv_sphere(
+    bpy,
+    name,
+    equatorial_radius_au,
+    polar_radius_au,
+    material,
+    parent=None,
+    segments=32,
+    rings=16,
+):
     import bmesh
 
-    mesh = bpy.data.meshes.new(f"{name} · mesh")
-    from mathutils import Vector
-
+    mesh = bpy.data.meshes.new(f"{name} · malla física")
     sphere = bmesh.new()
     bmesh.ops.create_uvsphere(
         sphere,
         u_segments=segments,
         v_segments=rings,
-        radius=radius,
+        radius=1.0,
     )
     sphere.to_mesh(mesh)
     sphere.free()
@@ -68,42 +82,60 @@ def _add_uv_sphere(bpy, name, location, radius, material, segments=24, rings=12)
     mesh.materials.append(material)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    obj.location = Vector(location)
+    obj.parent = parent
+    obj.scale = (
+        equatorial_radius_au,
+        equatorial_radius_au,
+        polar_radius_au,
+    )
     return obj
 
 
-def _add_orbit_curve(bpy, name, center, semi_major, eccentricity, inclination, material):
-    """Create a closed, low-poly ellipse in the binary's inclined orbital plane."""
-    from mathutils import Vector
-
+def _add_ellipse_curve(
+    bpy,
+    name,
+    semi_major_axis_au,
+    eccentricity,
+    perihelion_direction,
+    transverse_direction,
+    line_width_au,
+    parent,
+):
+    """Draw a thin guide curve on the same AU geometry as its orbit."""
     curve = bpy.data.curves.new(name, type="CURVE")
     curve.dimensions = "3D"
     curve.resolution_u = 1
-    curve.bevel_depth = 0.012
+    curve.bevel_depth = line_width_au / 2.0
     curve.bevel_resolution = 1
     spline = curve.splines.new("POLY")
-    spline.points.add(127)
-    tilt = radians(inclination)
+    sample_count = 256
+    spline.points.add(sample_count - 1)
     for index, point in enumerate(spline.points):
-        anomaly = tau * index / 128
-        radius = semi_major * (1 - eccentricity**2) / (1 + eccentricity * cos(anomaly))
-        x = radius * cos(anomaly)
-        y = radius * sin(anomaly)
+        eccentric_anomaly = tau * index / sample_count
+        x = semi_major_axis_au * (cos(eccentric_anomaly) - eccentricity)
+        y = (
+            semi_major_axis_au
+            * sqrt(1.0 - eccentricity**2)
+            * sin(eccentric_anomaly)
+        )
         point.co = (
-            center[0] + x,
-            center[1] + y * cos(tilt),
-            center[2] + y * sin(tilt),
+            x * perihelion_direction[0]
+            + y * transverse_direction[0],
+            x * perihelion_direction[1]
+            + y * transverse_direction[1],
+            x * perihelion_direction[2]
+            + y * transverse_direction[2],
             1.0,
         )
     spline.use_cyclic_u = True
     obj = bpy.data.objects.new(name, curve)
     bpy.context.scene.collection.objects.link(obj)
-    curve.materials.append(material)
+    obj.parent = parent
     return obj
 
 
-def _add_text(bpy, name, body, location, size, material, rotation=None):
-    from mathutils import Euler, Vector
+def _add_text(bpy, name, body, location, size, material, parent=None):
+    from mathutils import Vector
 
     curve = bpy.data.curves.new(name, type="FONT")
     curve.body = body
@@ -113,20 +145,43 @@ def _add_text(bpy, name, body, location, size, material, rotation=None):
     obj = bpy.data.objects.new(name, curve)
     bpy.context.scene.collection.objects.link(obj)
     obj.location = Vector(location)
-    if rotation is not None:
-        obj.rotation_euler = Euler(rotation)
+    obj.parent = parent
     curve.materials.append(material)
     return obj
 
 
-def add_binary_system(bpy, kelu_direction):
-    """Create Kelu-1A/B, their orbit, and a measured-distance caption."""
+def _orbit_basis(direction):
     from mathutils import Vector
 
-    direction = Vector(kelu_direction).normalized()
-    center = direction * 100.0
+    line_of_sight = Vector(direction).normalized()
+    reference = Vector((0.0, 0.0, 1.0))
+    transverse = line_of_sight.cross(reference)
+    if transverse.length < 1e-8:
+        reference = Vector((0.0, 1.0, 0.0))
+        transverse = line_of_sight.cross(reference)
+    transverse.normalize()
+    normal = (
+        line_of_sight * cos(radians(ORBIT_INCLINATION_DEG))
+        + transverse * sin(radians(ORBIT_INCLINATION_DEG))
+    ).normalized()
+    perihelion = normal.cross(line_of_sight).normalized()
+    second_axis = normal.cross(perihelion).normalized()
+    return tuple(perihelion), tuple(second_axis)
+
+
+def add_binary_system(bpy, kelu_direction):
+    """Create the equal-mass Kelu-1 pair with AU-sized geometry and a 40-y orbit."""
+    import astropy.units as units
+    from astropy.constants import R_jup
+
+    relative_axis_au = float(
+        (ORBIT_SEMIMAJOR_AXIS_AU * units.au).to_value(units.au)
+    )
+    period_years = float(
+        (ORBIT_PERIOD_YEARS * units.yr).to_value(units.yr)
+    )
     orbit_material = _emission_material(
-        bpy, "Órbita · cobre tenue", (0.38, 0.12, 0.055, 1.0), 0.7
+        bpy, "Órbita Kelu-1 · guía", (0.38, 0.12, 0.055, 1.0), 0.7
     )
     primary_material = _surface_material(
         bpy, "Kelu-1A · óxido cálido", PALETTE["kelu_primary"], 0.35
@@ -134,168 +189,203 @@ def add_binary_system(bpy, kelu_direction):
     companion_material = _surface_material(
         bpy, "Kelu-1B · ámbar", PALETTE["kelu_secondary"], 0.55
     )
-    # The quoted 6.4 AU is the relative semimajor axis; equal-mass components
-    # each orbit the barycenter at half that distance.
-    relative_axis = ORBIT_SEMIMAJOR_AXIS_AU * 0.38
-    component_axis = relative_axis / 2
-    tilt = radians(ORBIT_INCLINATION_DEG)
-    _add_orbit_curve(
-        bpy,
-        "Kelu-1 · órbita proyectada",
-        center,
-        component_axis,
-        ORBIT_ECCENTRICITY,
-        ORBIT_INCLINATION_DEG,
-        orbit_material,
+    perihelion, transverse = _orbit_basis(kelu_direction)
+    relative_orbit = KeplerOrbit(
+        name="Kelu-1AB",
+        semi_major_axis_au=relative_axis_au,
+        eccentricity=ORBIT_ECCENTRICITY,
+        period_years=period_years,
+        initial_mean_anomaly_rad=0.0,
+        perihelion_direction=perihelion,
+        transverse_direction=transverse,
     )
-    bodies = []
-    for name, material in (
-        ("Kelu-1A", primary_material),
-        ("Kelu-1B", companion_material),
-    ):
+    root = _add_empty(bpy, "Kelu-1 · baricentro a 61 años luz")
+    _add_ellipse_curve(
+        bpy,
+        "Kelu-1 · órbita relativa (guía)",
+        relative_axis_au / 2.0,
+        ORBIT_ECCENTRICITY,
+        perihelion,
+        transverse,
+        KELU_ORBIT_LINE_WIDTH_AU,
+        root,
+    ).data.materials.append(orbit_material)
+
+    equatorial_radius, polar_radius = radii_au_from_kilometers(
+        (R_jup.to_value(units.km), R_jup.to_value(units.km))
+    )
+    bodies = [
+        _add_uv_sphere(
+            bpy,
+            "Kelu-1A",
+            equatorial_radius,
+            polar_radius,
+            primary_material,
+            parent=root,
+        ),
+        _add_uv_sphere(
+            bpy,
+            "Kelu-1B",
+            equatorial_radius,
+            polar_radius,
+            companion_material,
+            parent=root,
+        ),
+    ]
+    for body in bodies:
+        body["scientific_role"] = "enana marrón; radio estimado ≈ 1 radio de Júpiter"
+    root["distance_pc"] = KELU_DISTANCE_PC
+    root["relative_semi_major_axis_au"] = relative_axis_au
+    root["orbital_period_years"] = period_years
+    return root, relative_orbit, bodies
+
+
+def add_solar_system_model(bpy, planet_orbits):
+    """Create Sun, planets, and orbit guides with one Blender unit per AU."""
+    import astropy.units as units
+    from astropy.constants import R_sun
+    from config import PLANETS
+
+    root = _add_empty(bpy, "Sistema Solar · origen heliocéntrico")
+    sun_material = _emission_material(
+        bpy, "Sol · fotosfera", (1.0, 0.61, 0.23, 1.0), 3.2
+    )
+    orbit_material = _emission_material(
+        bpy, "Órbitas planetarias · guía", (0.08, 0.20, 0.34, 1.0), 0.8
+    )
+    label_material = _emission_material(
+        bpy, "Rotulación del Sistema Solar", (0.60, 0.78, 0.95, 1.0), 1.0
+    )
+    sun_radius_au = float(R_sun.to_value(units.au))
+    sun = _add_uv_sphere(
+        bpy,
+        "Sol",
+        sun_radius_au,
+        sun_radius_au,
+        sun_material,
+        parent=root,
+        segments=48,
+        rings=24,
+    )
+    sun["radius_au"] = sun_radius_au
+
+    colors = {display_name: color for _, display_name, color in PLANETS}
+    colors["Tierra"] = (0.22, 0.53, 1.0)
+    planet_objects = []
+    for orbit in planet_orbits:
+        _add_ellipse_curve(
+            bpy,
+            f"Órbita de {orbit.name} · guía",
+            orbit.semi_major_axis_au,
+            orbit.eccentricity,
+            orbit.perihelion_direction,
+            orbit.transverse_direction,
+            SOLAR_ORBIT_LINE_WIDTH_AU,
+            root,
+        ).data.materials.append(orbit_material)
+        equatorial_radius, polar_radius = radii_au_from_kilometers(
+            PLANET_RADII_KM[orbit.name]
+        )
+        material = _emission_material(
+            bpy, f"{orbit.name} · superficie", (*colors[orbit.name], 1.0), 1.0
+        )
         body = _add_uv_sphere(
             bpy,
-            name,
-            center,
-            0.42,
+            orbit.name,
+            equatorial_radius,
+            polar_radius,
             material,
+            parent=root,
             segments=32,
             rings=16,
         )
-        body["scientific_role"] = "enana marrón; tamaño visual aumentado"
-        bodies.append(body)
-
-    # Bake a light set of keys for reliable playback and rendering in Blender.
-    start, end = 1080, 1440
-    for frame in range(start, end + 1, 4):
-        angle = orbital_phase(frame, start, end)
-        eccentric_anomaly = angle
-        for _ in range(5):
-            eccentric_anomaly -= (
-                eccentric_anomaly
-                - ORBIT_ECCENTRICITY * sin(eccentric_anomaly)
-                - angle
-            ) / (1 - ORBIT_ECCENTRICITY * cos(eccentric_anomaly))
-        radius = component_axis * (
-            1 - ORBIT_ECCENTRICITY * cos(eccentric_anomaly)
-        )
-        x = radius * cos(eccentric_anomaly)
-        y = radius * sin(eccentric_anomaly)
-        # Recompute both component positions at each keyframe.
-        for body_index, body in enumerate(bodies):
-            direction_sign = 1 if body_index == 0 else -1
-            body.location = (
-                center.x + direction_sign * x,
-                center.y + direction_sign * y * cos(tilt),
-                center.z + direction_sign * y * sin(tilt),
-            )
-            body.keyframe_insert(data_path="location", frame=frame)
-
-    for body in bodies:
-        action = body.animation_data.action if body.animation_data else None
-        if action:
-            for curve in action.fcurves:
-                for keyframe in curve.keyframe_points:
-                    keyframe.interpolation = "LINEAR"
-
-    # Initially the object is below visual detectability, then it emerges as the
-    # camera reaches the outer Solar System and brightens during the reveal.
-    for body in bodies:
-        body.scale = (0.0001, 0.0001, 0.0001)
-        body.keyframe_insert(data_path="scale", frame=1)
-        body.scale = (0.0001, 0.0001, 0.0001)
-        body.keyframe_insert(data_path="scale", frame=590)
-        body.scale = (0.55, 0.55, 0.55)
-        body.keyframe_insert(data_path="scale", frame=690)
-        body.scale = (1.0, 1.0, 1.0)
-        body.keyframe_insert(data_path="scale", frame=1080)
-
-    return center, bodies
-
-
-def add_solar_system_model(bpy, solar_center, planet_longitudes):
-    """Add a compressed-distance, diameter-proportional scale model."""
-    from mathutils import Vector
-
-    center = Vector(solar_center)
-    sun_material = _emission_material(
-        bpy, "Sol · marfil", (1.0, 0.61, 0.23, 1.0), 3.2
-    )
-    orbit_material = _emission_material(
-        bpy, "Órbitas planetarias · azul tenue", (0.08, 0.20, 0.34, 1.0), 0.48
-    )
-    label_material = _emission_material(
-        bpy, "Rotulación del sistema solar", (0.60, 0.78, 0.95, 1.0), 0.85
-    )
-    _add_uv_sphere(bpy, "Sol · modelo", center, 1.15, sun_material)
-
-    radii = {
-        name: solar_system_scene_radius(axis)
-        for name, axis in SOLAR_SYSTEM_SEMI_MAJOR_AXIS_AU.items()
-    }
-    sizes = {
-        name: EARTH_SCENE_RADIUS * diameter
-        for name, diameter in SOLAR_SYSTEM_DIAMETER_TO_EARTH.items()
-    }
-    colors = {display_name: color for _, display_name, color in PLANETS}
-    colors["Tierra"] = (0.22, 0.53, 1.0)
-    planet_data = [
-        ("Mercurio", 0.0),
-        ("Venus", 0.0),
-        ("Tierra", 0.0),
-        ("Marte", 0.0),
-        ("Júpiter", 0.0),
-        ("Saturno", 0.0),
-        ("Urano", 0.0),
-        ("Neptuno", 0.0),
-    ]
-    for name, _ in planet_data:
-        radius = radii[name]
-        _add_orbit_curve(
-            bpy, f"Órbita de {name}", center, radius, 0.0, 0.0, orbit_material
-        )
-        material = _emission_material(
-            bpy, f"{name} · modelo", (*colors[name], 1.0), 1.2
-        )
-        longitude = planet_longitudes.get(name, 0.0)
-        angle = radians(longitude)
-        position = center + Vector((radius * cos(angle), radius * sin(angle), 0.0))
-        _add_uv_sphere(bpy, f"{name} · modelo", position, sizes[name], material, 16, 8)
+        body.location = orbit.position_at_years(0.0)
+        body["semi_major_axis_au"] = orbit.semi_major_axis_au
+        body["orbital_period_years"] = orbit.period_years
+        body["equatorial_radius_au"] = equatorial_radius
+        body["polar_radius_au"] = polar_radius
+        planet_objects.append((orbit, body))
 
     _add_text(
         bpy,
-        "Sistema Solar · escala",
-        "NUESTRO VECINDARIO  ·  ESCALA COMPUESTA",
-        center + Vector((-1.0, -22.0, 2.3)),
-        0.60,
+        "Sistema Solar · escala física",
+        "DISTANCIAS Y RADIOS A ESCALA REAL · ÓRBITAS KEPLERIANAS",
+        (-34.0, -42.0, 0.0),
+        1.15,
         label_material,
+        parent=root,
     )
+    return root, planet_objects
 
 
-def add_speed_hud(bpy, camera):
-    """Attach the final playback-speed meter to the camera in screen space."""
+def _camera_text(bpy, camera, name, body, x, y, size, material):
     from mathutils import Vector
+
+    curve = bpy.data.curves.new(name, type="FONT")
+    curve.body = body
+    curve.size = size
+    curve.align_x = "LEFT"
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.parent = camera
+    obj.location = Vector((x, y, -2.0))
+    curve.materials.append(material)
+    return obj
+
+
+def _set_visible_range(obj, start, end, total_frames):
+    for frame, hidden in (
+        (1, start > 1),
+        (start, False),
+        (end, False),
+        (end + 1, True),
+    ):
+        if frame <= total_frames:
+            obj.hide_render = hidden
+            obj.keyframe_insert(data_path="hide_render", frame=frame)
+    action = obj.animation_data.action if obj.animation_data else None
+    if action:
+        for curve in action.fcurves:
+            for keyframe in curve.keyframe_points:
+                keyframe.interpolation = "CONSTANT"
+
+
+def add_speed_hud(bpy, camera, neptune_period_years):
+    """Show the actual simulation rate and the two-orbit departure milestone."""
+    from config import TOTAL_FRAMES, TIME_LAPSE_END_FRAME
+    from camara import speed_label
 
     white = _emission_material(bpy, "HUD · blanco", (0.86, 0.93, 1.0, 1.0), 1.4)
     cyan = _emission_material(bpy, "HUD · cian", PALETTE["accent"], 1.8)
     caption = _emission_material(
         bpy, "HUD · texto secundario", (0.55, 0.67, 0.80, 1.0), 1.0
     )
+    speed = _camera_text(
+        bpy,
+        camera,
+        "HUD · tiempo simulado",
+        f"TIEMPO COMPRIMIDO · {speed_label(neptune_period_years)}",
+        0.12,
+        -0.21,
+        0.025,
+        caption,
+    )
+    _set_visible_range(speed, 1, TOTAL_FRAMES, TOTAL_FRAMES)
+    milestone = _camera_text(
+        bpy,
+        camera,
+        "HUD · dos órbitas de Neptuno",
+        "NEPTUNO COMPLETA 2 ÓRBITAS · +330 AÑOS",
+        0.12,
+        -0.29,
+        0.025,
+        cyan,
+    )
+    _set_visible_range(milestone, 49, TIME_LAPSE_END_FRAME, TOTAL_FRAMES)
 
-    def camera_text(name, body, x, y, size, material):
-        curve = bpy.data.curves.new(name, type="FONT")
-        curve.body = body
-        curve.size = size
-        curve.align_x = "LEFT"
-        obj = bpy.data.objects.new(name, curve)
-        bpy.context.scene.collection.objects.link(obj)
-        obj.parent = camera
-        obj.location = Vector((x, y, -2.0))
-        curve.materials.append(material)
-        return obj
-
-    label = camera_text("HUD · etiqueta", "VELOCIDAD TEMPORAL", 0.12, -0.21, 0.031, caption)
-    system_title = camera_text(
+    title = _camera_text(
+        bpy,
+        camera,
         "HUD · Kelu-1",
         f"KELU-1  ·  {KELU_DISTANCE_LY:g} AÑOS LUZ",
         -0.52,
@@ -303,89 +393,50 @@ def add_speed_hud(bpy, camera):
         0.032,
         white,
     )
-    system_caption = camera_text(
+    parameters = _camera_text(
+        bpy,
+        camera,
         "HUD · parámetros orbitales de Kelu-1",
-        f"BINARIO  ·  {ORBIT_PERIOD_YEARS:g} AÑOS  ·  a = {ORBIT_SEMIMAJOR_AXIS_AU:g} UA",
+        f"BINARIO  ·  T ≈ {ORBIT_PERIOD_YEARS:g} AÑOS  ·  "
+        f"a ≈ {ORBIT_SEMIMAJOR_AXIS_AU:g} UA",
         -0.52,
         0.20,
         0.021,
         caption,
     )
-    value_objects = []
-    for text, frame_start, frame_end in (
-        ("10×", 1081, 1124),
-        ("100×", 1125, 1199),
-        ("1.000×", 1200, 1319),
-        ("10.000×", 1320, 1440),
-    ):
-        value = camera_text(f"HUD · {text}", text, 0.12, -0.30, 0.070, cyan)
-        value.hide_render = True
-        value.keyframe_insert(data_path="hide_render", frame=1)
-        value.keyframe_insert(data_path="hide_render", frame=frame_start - 1)
-        value.hide_render = False
-        value.keyframe_insert(data_path="hide_render", frame=frame_start)
-        value.keyframe_insert(data_path="hide_render", frame=frame_end)
-        if frame_end < 1440:
-            value.hide_render = True
-            value.keyframe_insert(data_path="hide_render", frame=frame_end + 1)
-        value_objects.append(value)
-    label.hide_render = True
-    label.keyframe_insert(data_path="hide_render", frame=1)
-    label.keyframe_insert(data_path="hide_render", frame=1080)
-    label.hide_render = False
-    label.keyframe_insert(data_path="hide_render", frame=1081)
-
-    for obj in (system_title, system_caption):
-        obj.hide_render = True
-        obj.keyframe_insert(data_path="hide_render", frame=1)
-        obj.keyframe_insert(data_path="hide_render", frame=1080)
-        obj.hide_render = False
-        obj.keyframe_insert(data_path="hide_render", frame=1081)
-
-    for obj in [label, *value_objects, system_title, system_caption]:
-        action = obj.animation_data.action if obj.animation_data else None
-        if action:
-            for curve in action.fcurves:
-                for keyframe in curve.keyframe_points:
-                    keyframe.interpolation = "CONSTANT"
+    _set_visible_range(title, 1081, TOTAL_FRAMES, TOTAL_FRAMES)
+    _set_visible_range(parameters, 1081, TOTAL_FRAMES, TOTAL_FRAMES)
 
 
 def add_title_and_chapter_card(bpy, camera):
-    """Create minimal camera-space typography for the opening and chapter cue."""
-    from mathutils import Vector
-
+    """Create camera-space opening typography without altering body geometry."""
     title_material = _emission_material(
         bpy, "Título · blanco", (0.89, 0.94, 1.0, 1.0), 1.25
     )
     accent_material = _emission_material(
         bpy, "Título · acento", PALETTE["accent"], 1.5
     )
+    from config import TOTAL_FRAMES
 
-    def camera_card(body, x, y, size, material, name):
-        curve = bpy.data.curves.new(name, type="FONT")
-        curve.body = body
-        curve.size = size
-        curve.align_x = "LEFT"
-        text = bpy.data.objects.new(name, curve)
-        bpy.context.scene.collection.objects.link(text)
-        text.parent = camera
-        text.location = Vector((x, y, -2.0))
-        curve.materials.append(material)
-        return text
-
-    title = camera_card(
-        "KELU: EL ROJO QUE NO BRILLÓ", -0.66, 0.33, 0.070, title_material, "Título"
+    title = _camera_text(
+        bpy,
+        camera,
+        "Título",
+        "KELU: EL ROJO QUE NO BRILLÓ",
+        -0.66,
+        0.33,
+        0.070,
+        title_material,
     )
-    subtitle = camera_card(
-        "UNA HISTORIA A 61 AÑOS LUZ", -0.65, 0.25, 0.034, accent_material, "Subtítulo"
+    subtitle = _camera_text(
+        bpy,
+        camera,
+        "Subtítulo",
+        "15 DE MARZO DE 1997  ·  OBSERVATORIO LA SILLA",
+        -0.65,
+        0.25,
+        0.027,
+        accent_material,
     )
-    for text in (title, subtitle):
-        text.hide_render = False
-        text.keyframe_insert(data_path="hide_render", frame=1)
-        text.keyframe_insert(data_path="hide_render", frame=190)
-        text.hide_render = True
-        text.keyframe_insert(data_path="hide_render", frame=215)
-        action = text.animation_data.action
-        for curve in action.fcurves:
-            for keyframe in curve.keyframe_points:
-                keyframe.interpolation = "CONSTANT"
+    _set_visible_range(title, 1, 190, TOTAL_FRAMES)
+    _set_visible_range(subtitle, 1, 190, TOTAL_FRAMES)

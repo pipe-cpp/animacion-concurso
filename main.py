@@ -51,10 +51,9 @@ def parse_arguments():
 
 def main():
     import bpy
-    from mathutils import Vector
 
     from camara import camera_keyframes
-    from cielo import calculate_sky
+    from cielo import calculate_kelu_sky, calculate_solar_orbits
     from config import PALETTE
     from kelu import (
         add_binary_system,
@@ -68,7 +67,13 @@ def main():
     if bpy.app.version < (4, 0, 0):
         raise RuntimeError("Se requiere Blender 4.0 o posterior.")
 
-    kelu_sky, planets = calculate_sky()
+    kelu_sky = calculate_kelu_sky()
+    planet_orbits = calculate_solar_orbits()
+    neptune_period_years = next(
+        orbit.period_years
+        for orbit in planet_orbits
+        if orbit.name == "Neptuno"
+    )
 
     # Start clean without selection-dependent operators or manual scene edits.
     for obj in list(bpy.data.objects):
@@ -87,26 +92,32 @@ def main():
     scene.collection.objects.link(camera)
     scene.camera = camera
     camera_data.lens = 35.0
-    camera_data.clip_start = 0.05
-    camera_data.clip_end = 5000.0
+    camera_data.clip_start = 1e-7
+    camera_data.clip_end = 2500.0
 
-    direction = Vector(kelu_sky.direction).normalized()
-    solar_center = -direction * 3.5
-    planet_longitudes = {
-        position.name: position.heliocentric_longitude_deg for position in planets
-    }
-    add_solar_system_model(bpy, solar_center, planet_longitudes)
-    add_binary_system(bpy, kelu_sky.direction)
-    camera_keyframes(scene, camera, kelu_sky.direction)
+    solar_root, planet_objects = add_solar_system_model(bpy, planet_orbits)
+    kelu_root, binary_orbit, binary_bodies = add_binary_system(
+        bpy, kelu_sky.icrs_direction
+    )
+    camera_keyframes(
+        scene,
+        camera,
+        kelu_sky.icrs_direction,
+        neptune_period_years,
+        solar_root,
+        planet_objects,
+        kelu_root,
+        binary_orbit,
+        binary_bodies,
+    )
     add_title_and_chapter_card(bpy, camera)
-    add_speed_hud(bpy, camera)
+    add_speed_hud(bpy, camera, neptune_period_years)
 
-    # A small deterministic star field is generated as a single mesh, keeping
-    # the scene fast to render and entirely free of downloaded assets.
-    from stars import add_starfield, add_planet_markers
+    # A deterministic background star field is separate from the measured
+    # Solar System geometry.
+    from stars import add_starfield
 
     add_starfield(bpy)
-    add_planet_markers(bpy, planets)
     setup_glow(scene)
 
     render_animation(

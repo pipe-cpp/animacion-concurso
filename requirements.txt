@@ -1,3 +1,4 @@
-# Install into Blender's bundled Python, not only the system Python.
+# Install into Blender's bundled Python for rendering; unit tests also need
+# these packages in the Python interpreter used to run unittest.
 astropy>=6.0,<8.0
 numpy>=1.26
